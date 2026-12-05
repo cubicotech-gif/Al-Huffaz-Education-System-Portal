@@ -294,6 +294,9 @@ function ahalfa_handle_pay() {
     $s = ahalfa_settings();
     if ($s['enabled'] !== 'yes') { ahalfa_die('Card payments are currently unavailable.'); }
 
+    // Guest donation (no account): validated by id + secret token.
+    if (!empty($_GET['donation'])) { ahalfa_pay_donation($s); }
+
     if (!is_user_logged_in()) {
         wp_safe_redirect(wp_login_url(home_url('/alfalah-pay/?' . $_SERVER['QUERY_STRING'])));
         exit;
@@ -413,6 +416,16 @@ function ahalfa_handle_pay() {
         update_post_meta($sponsorship_id, 'linked',              'no');
     }
 
+    ahalfa_handshake_and_redirect($sponsorship_id, $order_ref, $amount, $student_name, $s, 'Sponsoring');
+}
+
+
+
+/**
+ * Shared by sponsorships and donations: server-to-server handshake, then the
+ * auto-posting redirect form to APG's hosted card page.
+ */
+function ahalfa_handshake_and_redirect($sponsorship_id, $order_ref, $amount, $label, $s, $verb) {
     // --- Handshake (server-to-server) ---
     $urls = ahalfa_urls($s['environment']);
     $return_url = home_url('/alfalah-return/');
@@ -471,8 +484,26 @@ function ahalfa_handle_pay() {
     );
     $sso_fields['RequestHash'] = ahalfa_request_hash($sso_fields, $s['key1'], $s['key2']);
 
-    ahalfa_render_autopost($urls['sso'], $sso_fields, $student_name, $amount, $s['currency']);
+    ahalfa_render_autopost($urls['sso'], $sso_fields, $label, $amount, $s['currency'], $verb);
     exit;
+}
+
+function ahalfa_pay_donation($s) {
+    $id = function_exists('ahdon_load_for_payment')
+        ? ahdon_load_for_payment($_GET['donation'], isset($_GET['t']) ? $_GET['t'] : '') : 0;
+    if (!$id) { ahalfa_die('Donation not found.'); }
+    if (get_post_meta($id, 'verification_status', true) === 'approved') { ahalfa_die('This donation is already complete. JazakAllahu Khairan.'); }
+    if (get_post_meta($id, 'payment_method', true) !== 'alfalah_card') { ahalfa_die('This donation is not a card payment.'); }
+    $amount = (int) get_post_meta($id, 'amount', true);
+    if ($amount < 1) { ahalfa_die('Invalid donation amount.'); }
+
+    $order_ref = 'DN' . $id . 'T' . time() . wp_rand(100, 999);
+    update_post_meta($id, 'gateway',           'alfalah');
+    update_post_meta($id, 'gateway_order_ref', $order_ref);
+    update_post_meta($id, 'gateway_status',    'initiated');
+    update_post_meta($id, 'verification_status', 'pending_gateway');
+
+    ahalfa_handshake_and_redirect($id, $order_ref, $amount, 'a donation', $s, 'Donating');
 }
 
 /* ============================================================================
@@ -498,6 +529,7 @@ function ahalfa_handle_return() {
     if (!$sponsorship_id) { ahalfa_redirect_result('error', 0); }
 
     $result = ahalfa_confirm_and_activate($sponsorship_id, $order_ref, $s, 'return');
+    if (get_post_type($sponsorship_id) === 'donation') { ahdon_redirect_result($result ? 'success' : 'failed', $sponsorship_id); }
     ahalfa_redirect_result($result ? 'success' : 'failed', get_post_meta($sponsorship_id, 'student_id', true));
 }
 
@@ -512,7 +544,13 @@ function ahalfa_handle_listener() {
     $inquiry_url = isset($_REQUEST['url']) ? esc_url_raw($_REQUEST['url']) : '';
     ahalfa_log(array('listener_hit' => $_REQUEST));
 
-    if (!$inquiry_url || strpos($inquiry_url, 'bankalfalah.com') === false) {
+    // Only ever fetch from the real Bank Alfalah host for the active environment
+    // (a substring check could be spoofed with e.g. evil.com/?bankalfalah.com).
+    $urls_l   = ahalfa_urls($s['environment']);
+    $want_host = parse_url($urls_l['ipn'], PHP_URL_HOST);
+    $got       = $inquiry_url ? parse_url($inquiry_url) : array();
+    if (!$inquiry_url || empty($got['host']) || strtolower($got['host']) !== $want_host
+        || (isset($got['scheme']) && $got['scheme'] !== 'https') || isset($got['user']) || isset($got['port'])) {
         status_header(400); echo 'bad request'; return;
     }
     $data = ahalfa_inquire_url($inquiry_url);
@@ -594,6 +632,10 @@ function ahalfa_apply_status($sponsorship_id, $data, $ctx) {
  * ========================================================================== */
 
 function ahalfa_activate($sponsorship_id, $gateway_txn = '') {
+    if (get_post_type($sponsorship_id) === 'donation') {
+        ahdon_activate($sponsorship_id, $gateway_txn);
+        return;
+    }
     wp_cache_flush();
 
     wp_update_post(array('ID' => $sponsorship_id, 'post_status' => 'publish'));
@@ -642,7 +684,7 @@ function ahalfa_activate($sponsorship_id, $gateway_txn = '') {
 function ahalfa_find_by_order_ref($order_ref) {
     if ($order_ref === '') return 0;
     $q = get_posts(array(
-        'post_type'   => 'sponsorship',
+        'post_type'   => array('sponsorship', 'donation'),
         'post_status' => array('pending', 'publish', 'draft'),
         'numberposts' => 1,
         'fields'      => 'ids',
@@ -663,7 +705,7 @@ function ahalfa_redirect_result($result, $student_id) {
     exit;
 }
 
-function ahalfa_render_autopost($action, $fields, $student_name, $amount, $currency) {
+function ahalfa_render_autopost($action, $fields, $student_name, $amount, $currency, $verb = 'Sponsoring') {
     $rows = '';
     foreach ($fields as $k => $v) {
         $rows .= '<input type="hidden" name="' . esc_attr($k) . '" value="' . esc_attr($v) . '">' . "\n";
@@ -676,7 +718,7 @@ function ahalfa_render_autopost($action, $fields, $student_name, $amount, $curre
     @keyframes s{to{transform:rotate(360deg)}}</style></head>
     <body><div class="card"><div class="spin"></div>
     <h2>Redirecting to Bank Alfalah…</h2>
-    <p>Sponsoring <strong><?php echo esc_html($student_name); ?></strong><br>
+    <p><?php echo esc_html($verb); ?> <strong><?php echo esc_html($student_name); ?></strong><br>
     Amount: <strong><?php echo esc_html($currency . ' ' . number_format($amount)); ?></strong></p>
     <p style="color:#6b7280;font-size:14px">Please do not close or refresh this page.</p>
     <form id="ahalfaForm" method="post" action="<?php echo esc_url($action); ?>"><?php echo $rows; ?>
