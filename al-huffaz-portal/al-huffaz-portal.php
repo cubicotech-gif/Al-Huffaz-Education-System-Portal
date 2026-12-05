@@ -95,6 +95,9 @@ final class Al_Huffaz_Portal {
 
         // Bank Alfalah (APG) card payment gateway — automated path alongside manual proof.
         require_once ALHUFFAZ_PLUGIN_DIR . 'includes/alfalah-gateway.php';
+
+        // Direct guest donations (no account, no student sponsorship).
+        require_once ALHUFFAZ_PLUGIN_DIR . 'includes/donations.php';
     }
 
     /**
