@@ -57,7 +57,10 @@ function ahdon_bank_details() {
     return trim((string) get_option('ahdon_bank_details', ''));
 }
 
+// Donations are manual (bank/wallet transfer + receipt). Card is OFF unless
+// AHDON_ALLOW_CARD is explicitly defined true in wp-config.php.
 function ahdon_card_enabled() {
+    if (!defined('AHDON_ALLOW_CARD') || !AHDON_ALLOW_CARD) return false;
     if (!function_exists('ahalfa_settings')) return false;
     $s = ahalfa_settings();
     return $s['enabled'] === 'yes';
@@ -330,7 +333,7 @@ function ahdon_form_html($errors = array(), $old = array()) {
       <ol class="steps" id="ahdon_steps">
         <li><b>Fill in your details</b> and the amount below.</li>
         <li class="s-bank"><b>Transfer the amount</b> to our account shown in Step 2 (bank, JazzCash, Easypaisa etc.).</li>
-        <li class="s-bank"><b>Upload your payment receipt</b> (screenshot, photo or PDF) and press <i>Submit Receipt</i>.</li>
+        <li class="s-bank"><b>Upload your payment receipt</b> (screenshot, photo or PDF) and press <i>Submit Donation</i>.</li>
         <li class="s-card"><b>Press Pay Now</b> and complete the payment on the secure Bank Alfalah page.</li>
         <li><b>Done.</b> <span class="s-bank">We verify your transfer and email you a confirmation receipt.</span><span class="s-card">Your receipt is shown and emailed instantly.</span></li>
       </ol>
@@ -367,7 +370,7 @@ function ahdon_form_html($errors = array(), $old = array()) {
         <?php endif; ?>
 
         <?php if ($bank !== ''): ?>
-        <div id="bankbox" style="display:none">
+        <div id="bankbox" style="display:<?php echo $both ? 'none' : 'block'; ?>">
           <h3 class="h">Step 2 — Transfer the amount to this account</h3>
           <div class="bank"><?php echo esc_html($bank); ?></div>
           <p class="note" style="text-align:left">Please transfer the <b>same amount</b> you entered above, then continue to Step 3.</p>
@@ -390,7 +393,7 @@ function ahdon_form_html($errors = array(), $old = array()) {
           var m=el?el.value:'';
           if(box)box.style.display=(m==='bank')?'block':'none';
           if(rc)rc.required=(m==='bank');
-          btn.textContent=(m==='bank')?'Submit Receipt':'Pay Now';
+          btn.textContent=(m==='bank')?'Submit Donation':'Pay Now';
           st.querySelectorAll('.s-bank').forEach(function(e){e.style.display=(m==='bank')?'':'none'});
           st.querySelectorAll('.s-card').forEach(function(e){e.style.display=(m==='card')?'':'none'});
           f.querySelectorAll('.s-card').forEach(function(e){e.style.display=(m==='card')?'':'none'});
