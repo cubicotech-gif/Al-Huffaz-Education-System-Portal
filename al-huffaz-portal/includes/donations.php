@@ -302,6 +302,8 @@ function ahdon_css() {
     .bank{background:#fff7ed;border-left:4px solid #f59e0b;border-radius:8px;padding:14px 16px;margin-top:14px;white-space:pre-line;font-size:15px}
     .btn{display:block;width:100%;margin-top:22px;padding:15px;border:0;border-radius:12px;background:linear-gradient(135deg,#16a34a,#14532d);color:#fff;font-size:17px;font-weight:700;cursor:pointer}
     .err{background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:10px;padding:12px 16px;margin-bottom:12px}.err p{margin:2px 0}
+    .steps{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;margin:0 0 6px;padding:14px 14px 14px 36px;font-size:14px;line-height:1.5}.steps li{margin:3px 0}
+    .h{margin:26px 0 0;font-size:16px;color:#14532d;border-bottom:2px solid #dcfce7;padding-bottom:6px}
     .hp{position:absolute;left:-9999px}.note{font-size:13px;color:#6b7280;margin-top:14px;text-align:center}
     .rcpt{border:2px dashed #16a34a;border-radius:12px;padding:20px;margin:18px 0}.rcpt table{width:100%;border-collapse:collapse}.rcpt td{padding:7px 0;border-bottom:1px solid #eee}.rcpt td:last-child{text-align:right;font-weight:600}
     @media print{body{background:#fff}.noprint{display:none}.ahdon{box-shadow:none}}
@@ -313,6 +315,9 @@ function ahdon_form_html($errors = array(), $old = array()) {
     $bank = ahdon_bank_details();
     $v = function ($k, $d = '') use ($old) { return esc_attr($old[$k] ?? $d); };
     $method = $old['method'] ?? ($card ? 'card' : 'bank');
+    if (!$card) $method = 'bank';
+    if ($bank === '') $method = 'card';
+    $both = ($card && $bank !== '');
     ob_start(); ?>
     <div class="ahdon">
       <h1>Make a Donation</h1>
@@ -321,11 +326,21 @@ function ahdon_form_html($errors = array(), $old = array()) {
       <?php if (!$card && $bank === ''): ?>
         <div class="err">Online donations are not available right now. Please contact the school.</div>
       <?php else: ?>
+
+      <ol class="steps" id="ahdon_steps">
+        <li><b>Fill in your details</b> and the amount below.</li>
+        <li class="s-bank"><b>Transfer the amount</b> to our account shown in Step 2 (bank, JazzCash, Easypaisa etc.).</li>
+        <li class="s-bank"><b>Upload your payment receipt</b> (screenshot, photo or PDF) and press <i>Submit Receipt</i>.</li>
+        <li class="s-card"><b>Press Pay Now</b> and complete the payment on the secure Bank Alfalah page.</li>
+        <li><b>Done.</b> <span class="s-bank">We verify your transfer and email you a confirmation receipt.</span><span class="s-card">Your receipt is shown and emailed instantly.</span></li>
+      </ol>
+
       <form method="post" enctype="multipart/form-data" action="<?php echo esc_url(home_url('/' . AHDON_SLUG . '/')); ?>">
         <?php wp_nonce_field('ahdon_submit', 'ahdon_nonce'); ?>
         <input type="hidden" name="ahdon_submit" value="1">
         <input class="hp" type="text" name="ahdon_website" tabindex="-1" autocomplete="off">
 
+        <h3 class="h">Step 1 — Your details</h3>
         <label for="ahdon_amount">Amount (PKR)</label>
         <input id="ahdon_amount" type="number" name="amount" min="<?php echo AHDON_MIN; ?>" max="<?php echo AHDON_MAX; ?>" step="1" required value="<?php echo $v('amount'); ?>" placeholder="e.g. 5000">
         <div class="chips"><?php foreach (array(1000, 2500, 5000, 10000, 25000) as $p): ?><button type="button" data-amt="<?php echo $p; ?>">Rs <?php echo number_format($p); ?></button><?php endforeach; ?></div>
@@ -341,31 +356,45 @@ function ahdon_form_html($errors = array(), $old = array()) {
         <label for="dc">Country (optional)</label><input id="dc" type="text" name="donor_country" value="<?php echo $v('donor_country'); ?>">
         <label for="dm">Message (optional)</label><textarea id="dm" name="donor_message"><?php echo esc_textarea($old['donor_message'] ?? ''); ?></textarea>
 
-        <label>Payment method</label>
+        <?php if ($both): ?>
+        <h3 class="h">How would you like to pay?</h3>
         <div class="methods">
-          <?php if ($card): ?><label><input type="radio" name="method" value="card" <?php checked($method, 'card'); ?>><span>💳 Debit / Credit Card</span></label><?php endif; ?>
-          <?php if ($bank !== ''): ?><label><input type="radio" name="method" value="bank" <?php checked($method, 'bank'); ?>><span>🏦 Bank Transfer</span></label><?php endif; ?>
+          <label><input type="radio" name="method" value="card" <?php checked($method, 'card'); ?>><span>💳 Debit / Credit Card</span></label>
+          <label><input type="radio" name="method" value="bank" <?php checked($method, 'bank'); ?>><span>🏦 Bank / Wallet Transfer</span></label>
         </div>
+        <?php else: ?>
+        <input type="hidden" name="method" value="<?php echo esc_attr($method); ?>">
+        <?php endif; ?>
 
         <?php if ($bank !== ''): ?>
         <div id="bankbox" style="display:none">
+          <h3 class="h">Step 2 — Transfer the amount to this account</h3>
           <div class="bank"><?php echo esc_html($bank); ?></div>
+          <p class="note" style="text-align:left">Please transfer the <b>same amount</b> you entered above, then continue to Step 3.</p>
+          <h3 class="h">Step 3 — Upload your receipt</h3>
           <label for="bt">Transaction / reference no. (optional)</label><input id="bt" type="text" name="bank_txn" value="<?php echo $v('bank_txn'); ?>">
-          <label for="rc">Upload payment receipt (JPG, PNG or PDF)</label><input id="rc" type="file" name="receipt" accept="image/jpeg,image/png,application/pdf">
+          <label for="rc">Payment receipt (JPG, PNG or PDF, max 5 MB) <span style="color:#b91c1c">*</span></label><input id="rc" type="file" name="receipt" accept="image/jpeg,image/png,application/pdf">
         </div>
         <?php endif; ?>
 
         <button class="btn" type="submit" id="ahdon_btn">Continue</button>
-        <p class="note">🔒 Card payments are processed securely by Bank Alfalah. We never see or store your card details.</p>
+        <?php if ($card): ?><p class="note s-card">🔒 Card payments are processed securely by Bank Alfalah. We never see or store your card details.</p><?php endif; ?>
       </form>
       <script>
       (function(){
         var f=document.currentScript.previousElementSibling, amt=f.querySelector('#ahdon_amount');
         f.querySelectorAll('.chips button').forEach(function(b){b.onclick=function(){amt.value=b.dataset.amt;f.querySelectorAll('.chips button').forEach(function(x){x.classList.remove('on')});b.classList.add('on');}});
-        var box=f.querySelector('#bankbox'), btn=f.querySelector('#ahdon_btn');
-        function sync(){var m=f.querySelector('input[name=method]:checked');m=m?m.value:'';
+        var box=f.querySelector('#bankbox'), btn=f.querySelector('#ahdon_btn'), rc=f.querySelector('#rc'), st=document.getElementById('ahdon_steps');
+        function sync(){
+          var el=f.querySelector('input[name=method]:checked')||f.querySelector('input[name=method]');
+          var m=el?el.value:'';
           if(box)box.style.display=(m==='bank')?'block':'none';
-          btn.textContent=(m==='bank')?'Submit Receipt':'Pay Now';}
+          if(rc)rc.required=(m==='bank');
+          btn.textContent=(m==='bank')?'Submit Receipt':'Pay Now';
+          st.querySelectorAll('.s-bank').forEach(function(e){e.style.display=(m==='bank')?'':'none'});
+          st.querySelectorAll('.s-card').forEach(function(e){e.style.display=(m==='card')?'':'none'});
+          f.querySelectorAll('.s-card').forEach(function(e){e.style.display=(m==='card')?'':'none'});
+        }
         f.querySelectorAll('input[name=method]').forEach(function(r){r.onchange=sync});sync();
       })();
       </script>
@@ -404,7 +433,8 @@ function ahdon_result_html($result, $token) {
         <button class="btn noprint" onclick="window.print()">Print / Save receipt</button>
     <?php elseif ($status === 'pending'): ?>
         <h1>Receipt received ✅</h1>
-        <p class="sub">Thank you! Our team will verify your bank transfer shortly and email you a confirmation (ref <?php echo esc_html(ahdon_receipt_no($id)); ?>).</p>
+        <p class="sub">Thank you! Your reference is <b><?php echo esc_html(ahdon_receipt_no($id)); ?></b>.</p>
+        <ol class="steps"><li>Our team checks your transfer against our account.</li><li>Once verified, we email your confirmation receipt to <b><?php echo esc_html(get_post_meta($id, 'donor_email', true)); ?></b>.</li><li>Verification usually takes 1–2 working days. Contact the school with your reference if you don't hear back.</li></ol>
     <?php elseif ($status === 'rejected'): ?>
         <h1>Donation could not be verified</h1>
         <p class="sub">We could not verify this transfer. Please contact the school with your reference <?php echo esc_html(ahdon_receipt_no($id)); ?>.</p>
